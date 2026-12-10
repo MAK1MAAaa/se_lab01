@@ -1,0 +1,25 @@
+[DIR]  docs
+[DIR]  plugins
+[FILE]  .env
+[FILE]  Z.svg
+[FILE]  a.txt
+canvas 120x80 created
+(total 0, containers 0)
+g#layer created
+box#card created (g#card + rect#card-rect + text#card-label) in g#layer
+circle#dot created
+rect#extra created in g#layer
+rect: 2  text: 1  circle: 1  (total 4, containers 2)
+saved to ../drawings/scene.svg (6 elements)
+[DIR]  docs
+[DIR]  plugins
+[FILE]  .env
+[FILE]  Z.svg
+[FILE]  a.txt
+read ../drawings/scene.svg (6 elements)
+rect: 2  text: 1  circle: 1  (total 4, containers 2)
+[DIR]  docs
+[DIR]  plugins
+[FILE]  .env
+[FILE]  Z.svg
+[FILE]  a.txt
