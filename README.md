@@ -114,10 +114,15 @@ npm run cli -- --script examples/flowchart-polished.commands
 
 ## Phase 2 双装配加载器（成员 B）
 
-不带 `--config` 时，CLI 使用启动文件中的空插件列表，提供 Phase 1 内置命令和图形。带 `--config plugins.config.json` 时，显式启用成员 C 的 `box` 和 `modified-star`。 [成员 C 交付与验收](doc/README.md#成员-c-交付与验收)
-
-成员 C、D 可以参照测试插件提供可导入的包入口、默认导出的同步 `activate(ctx, options)` 和 `package.json` 中的 `contributes`。运行以下命令可验证加载失败回滚、两种装配的 CLI 输出及 SVG 字节一致性。参见[配置格式与代码接入说明](doc/README.md#双装配使用方法)。
+`npm run cli` 启动 Phase 1 内置命令和图形。下面两个入口均依次启用 `box`、`modified-star`、`stats` 和 `dir`。
 
 ```sh
-node --import tsx --test tests/plugin-loader.test.ts tests/plugin-assembly-cli.test.ts
+npm run cli -- --with-plugins
+npm run cli -- --config plugins.config.json
+```
+
+输入 `dir` 查看 CLI 工作目录，输入 `stats` 统计当前画布中的叶子图形和容器。配置条目的 `enabled` 可分别控制各插件。[双装配使用方法](doc/README.md#双装配使用方法) · [命令插件与目录适配器](doc/README.md#成员-d-命令插件)
+
+```sh
+node --import tsx --test tests/plugin-loader.test.ts tests/plugin-assembly-cli.test.ts tests/command-plugins-cli.test.ts
 ```
