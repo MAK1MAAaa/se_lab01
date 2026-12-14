@@ -1,0 +1,8 @@
+{
+  "name": "@svgframe/plugin-command-dir",
+  "private": true,
+  "type": "module",
+  "contributes": {
+    "commands": ["dir"]
+  }
+}

@@ -4,7 +4,9 @@ Git 仓库：[https://github.com/MAK1MAAaa/se_lab01](https://github.com/MAK1MAAa
 
 Phase 1 基线标签：[final](https://github.com/MAK1MAAaa/se_lab01/tree/final)（当前 `main` 已合入 Phase 2 成员 A 的 CLI 插件式内核与初始代码度量；待全组插件完成后统一打 `p2` 标签）
 
-作业提交文件：[doc/README.md](doc/README.md)，包含仓库地址、架构方案、扩展点清单、过程记录、一致性自查与质量保证手段，可单独提交。
+项目文档包含架构方案、扩展点清单、过程记录和验收证据。[doc/README.md](doc/README.md)
+
+VSCode 扩展是独立的 TypeScript 项目。在 VSCode 中打开 `vscode-extension/` 文件夹即可使用扩展的调试配置。[扩展源码与启动步骤](vscode-extension/) · [运行截图、设计模式与 Phase 1 复用分析](doc/README.md#vscode-扩展)
 
 TypeScript 面向对象实现，默认内置六种 SVG 元素与 19 条命令，并已开放四类插件扩展点。架构与过程见 [doc/README.md](doc/README.md)，扩展接口见 [doc/phase2-extension-api.md](doc/phase2-extension-api.md)，Phase 1 逐项验收证据见 [需求复核报告](doc/requirement-checklist.md)，任务原文归档见 [docx/](docx/)（[Phase 1](docx/phase_cli_1.md) · [Phase 2](docx/phase_cli_2-研-1.md)）。
 
@@ -114,10 +116,17 @@ npm run cli -- --script examples/flowchart-polished.commands
 
 ## Phase 2 双装配加载器（成员 B）
 
-不带 `--config` 时，CLI 使用启动文件中的空插件列表，提供 Phase 1 内置命令和图形。带 `--config plugins.config.json` 时，显式启用成员 C 的 `box` 和 `modified-star`。 [成员 C 交付与验收](doc/README.md#成员-c-交付与验收)
-
-成员 C、D 可以参照测试插件提供可导入的包入口、默认导出的同步 `activate(ctx, options)` 和 `package.json` 中的 `contributes`。运行以下命令可验证加载失败回滚、两种装配的 CLI 输出及 SVG 字节一致性。参见[配置格式与代码接入说明](doc/README.md#双装配使用方法)。
+`npm run cli` 启动 Phase 1 内置命令和图形。下面两个入口均依次启用 `box`、`modified-star`、`stats` 和 `dir`。
 
 ```sh
-node --import tsx --test tests/plugin-loader.test.ts tests/plugin-assembly-cli.test.ts
+npm run cli -- --with-plugins
+npm run cli -- --config plugins.config.json
+```
+
+`--with-plugins` 可放在 `--help` 或 `--script <file>` 前后，例如 `npm run cli -- --help --with-plugins`。重复指定 `--with-plugins` 或同时使用 `--config` 时，CLI 会在执行脚本前报错并以状态码 1 退出。
+
+输入 `dir` 查看 CLI 工作目录，输入 `stats` 统计当前画布中的叶子图形和容器。配置条目的 `enabled` 可分别控制各插件。[双装配使用方法](doc/README.md#双装配使用方法) · [命令插件与目录适配器](doc/README.md#成员-d-命令插件)
+
+```sh
+node --import tsx --test tests/plugin-loader.test.ts tests/plugin-assembly-cli.test.ts tests/command-plugins-cli.test.ts
 ```

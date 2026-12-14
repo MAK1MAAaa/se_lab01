@@ -1,0 +1,14 @@
+# The CLI runs in work/. The sibling drawings/ holds the SVG for save and read.
+dir
+init 120 80
+stats
+create g layer
+create box card 1 2 30 12 "Card" in layer
+create circle dot 4 4 2
+create rect extra 0 0 1 1 in layer
+stats
+save ../drawings/scene.svg
+dir
+read ../drawings/scene.svg
+stats
+dir

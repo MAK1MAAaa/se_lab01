@@ -169,6 +169,54 @@ Git 开发过程保留方案、领域、命令与 IO、测试、文档等五次�
 
 ---
 
+# VSCode 扩展
+
+扩展位于 `vscode-extension/`，使用自己的依赖锁文件和构建配置。源码、测试、示例和截图取自独立仓库的 `7ae5f56`，本节补充同仓运行步骤与复用分析。[扩展目录](../vscode-extension/) · [原始版本](https://github.com/lazyy11/svg-vscode-extension/tree/7ae5f56a1d37136dbe69fdafa3f0bf400d7c98bd)
+
+从仓库根目录执行以下命令。
+
+```sh
+cd vscode-extension
+npm ci
+npm run compile
+npm test
+```
+
+在 VSCode 中单独打开 `vscode-extension/`，按 **F5** 启动扩展开发宿主。在新窗口打开该目录下的 `examples/`，用文本编辑器查看 `demo.svg`。[示例文件](../vscode-extension/examples/demo.svg) · [调试配置](../vscode-extension/.vscode/launch.json)
+
+## A.1 文件标记
+
+Explorer 在 `demo.svg` 和 `malformed.svg` 旁显示 `[]`。扩展只按路径和文件类型判断，普通文本文件 `notes.txt` 和目录 `fake.svg/` 均无标记。
+
+![Explorer 中两个 SVG 文件显示方括号，文本文件和目录没有标记](../vscode-extension/docs/images/vscode-svg-badge.png)
+
+## A.2 大纲与源码定位
+
+在 Outline 中展开 `svg#canvas → g#flowchart → g#node-start`。选中 `rect#start` 后，编辑器定位到第 12 行的 `rect` 标签名。同级的 `text` 缺少 id，大纲直接显示标签名。
+
+![Outline 中选中 rect#start，编辑器定位到 demo.svg 的第 12 行](../vscode-extension/docs/images/vscode-svg-outline.png)
+
+用 VSCode 1.149.0 的扩展宿主验证编辑过程。把 `id="start"` 改为 `id="begin"`，保存前大纲已显示 `rect#begin`。删除 `</svg>` 后符号列表为空，恢复原文后 `rect#start` 重新出现。打开残缺示例也得到空列表。[残缺示例](../vscode-extension/examples/malformed.svg) · [解析与恢复测试](../vscode-extension/test/svgOutlineParser.test.ts) · [符号范围测试](../vscode-extension/test/svgDocumentSymbolProvider.test.ts)
+
+## A.3 宿主调用与设计模式
+
+VSCode 按 `onStartupFinished` 激活扩展。`activate(context)` 注册文件装饰和文档符号两个提供者，把注册返回的对象交给 `context.subscriptions` 管理。Explorer 请求装饰信息时，扩展返回 `FileDecoration`。打开或编辑 SVG 文本时，扩展读取当前文本并返回嵌套的 `DocumentSymbol[]`。VSCode 负责绘制标记和大纲、响应点击以及定位源码。[扩展入口](../vscode-extension/src/extension.ts) · [注册测试](../vscode-extension/test/extension.test.ts)
+
+- **Decorator** 的共同点是为现有对象附加展示信息。经典装饰器与组件实现相同接口，持有组件并转发调用。这里 VSCode 持有 Explorer 节点，按 URI 回调 `FileDecorationProvider`，再把提供者返回的标记叠加到原有文件名旁。[文件装饰提供者](../vscode-extension/src/providers/svgFileDecorationProvider.ts)
+- **Adapter** 通过对象组合转换接口。两个提供者分别实现 VSCode 要求的接口，持有 `SvgFileRule` 和 `SvgOutlineParser`。前者把文件判定结果转换为装饰，后者用 `document.positionAt()` 把元素和标签名的字符偏移转换为 `range` 与 `selectionRange`。[符号提供者](../vscode-extension/src/providers/svgDocumentSymbolProvider.ts)
+
+### Phase 1 代码复用分析
+
+| 环节 | Phase 1 的行为 | 扩展的取舍 |
+| --- | --- | --- |
+| 解析 | `SvgCodec.decode()` 检查根元素和命名空间，`readShape()` 通过工厂构造图形，给匿名元素补 id。 | `SvgOutlineParser.parse()` 直接扫描编辑中的文本，保留原始标签、可选 id 和字符偏移。这样 `<text>` 显示为 `text`，半写的标签也可以暂时返回空大纲。 |
+| 模型 | `Shape` 需要非空 id，`Group` 维护子节点与父指针，供移动、分组等编辑操作使用。 | 沿用有序子树结构。`SvgOutlineNode` 保存元素范围和标签名范围，支持无 id 元素及准确跳转。CLI 图形模型缺少这两组源码位置。 |
+| 遍历 | `TreeFormatter.branches()` 按子节点顺序深度优先访问，将缩进、连接线和图形摘要拼成文本行。 | 复用遍历顺序。`toDocumentSymbol()` 递归构造 `children`，保留层级与选区，交由 VSCode 绘制。 |
+
+可对照 `final` 标签中的实现和扩展的定位模型。[SvgCodec](https://github.com/MAK1MAAaa/se_lab01/blob/final/src/infrastructure/SvgCodec.ts) · [Shape](https://github.com/MAK1MAAaa/se_lab01/blob/final/src/domain/Shape.ts) · [TreeFormatter](https://github.com/MAK1MAAaa/se_lab01/blob/final/src/application/TreeFormatter.ts) · [SvgOutlineParser](../vscode-extension/src/core/svgOutlineParser.ts) · [SvgOutlineNode](../vscode-extension/src/core/svgOutlineNode.ts)
+
+---
+
 # Lab1 Phase 2：CLI 内核与扩展点（成员 A）
 
 本节记录 Phase 2 中 CLI 微内核与四类扩展点的设计与实现，对应 `main` 当前的「框架可扩展」过程节点（PR #2 已合入 `main`，Phase 1 `final` 标签保留于 `e422167`）。范围覆盖成员 A 交付的扩展点契约、每实例注册表与暂存回滚边界、默认装配迁移（6 种图形 + 19 条命令）、树装饰与复合容器接缝、属性事务分发、ADR 1、Phase 1 字节级回归以及初始 `docs/metrics/` 生成脚本。正式外部插件（`box`、`modified-star`、`stats`、`dir`）、配置文件加载器、VSCode 扩展和 DSH 插件分别由成员 B/C/D 基于本节契约继续集成，内核侧当前以测试插件与夹具完成全链路验证。
@@ -185,7 +233,7 @@ Git 开发过程保留方案、领域、命令与 IO、测试、文档等五次�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `PluginContext` / `Plugin` | [PluginContext.ts](../src/application/PluginContext.ts)<br/>向插件暴露受约束的四类注册方法；由 [PluginRegistry.ts](../src/application/PluginRegistry.ts) 与 [StagedPluginContext.ts](../src/application/StagedPluginContext.ts) 提供每实例注册隔离、清单核对与原子回滚 | `PluginRegistry.activatePlugin()` / `beginStaging()` / `AppRuntime.activatePlugin()` | [AppRuntime.ts](../src/assembly/AppRuntime.ts) 构造器（默认加载 `BuiltinPlugin`）与 `activatePlugin()`；[PluginRegistry.ts](../src/application/PluginRegistry.ts) `activatePlugin()`、`beginStaging()`、`verifyContributes()` | [BuiltinPlugin.ts](../src/assembly/BuiltinPlugin.ts)；测试插件见 `tests/*.test.ts` | 仅激活 `BuiltinPlugin` 时，CLI 与 Phase 1 逐字节一致；空 `PluginRegistry` 不预注册任何内置类型或命令 | 重名报 `duplicate registration: <category>/<name>`；空名报 `invalid registration name for <category>: <empty>`；清单不一致报 `plugin manifest mismatch: <name> (declared: …, registered: …)`；闭合会话继续注册报 `staging session is already closed`；`activate` 抛错自动回滚全部暂存项 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts) |
 | `ShapeProvider` | [ShapeProvider.ts](../src/domain/ShapeProvider.ts)<br/>定义图形类型注册名、对应 SVG 标签、容器标志、CLI `create` 构造与 SVG `fromSvg` 读回 | `PluginContext.registerShape()` → `ShapeFactory.register()` | [ShapeFactory.ts](../src/domain/ShapeFactory.ts) `create()`、`resolveSvgProvider()`、`fromAttributes()`；[CreateCommand.ts](../src/application/commands/CreateCommand.ts) `CreateCommand.apply()`；[SvgCodec.ts](../src/infrastructure/SvgCodec.ts) `SvgCodec.readShape()`；[HelpCommand.ts](../src/application/commands/HelpCommand.ts) `HelpCommand.execute()` | 默认装配中的 6 类：`RectShapeProvider`、`CircleShapeProvider`、`EllipseShapeProvider`、`LineShapeProvider`、`TextShapeProvider`、`GroupShapeProvider`（`src/assembly/shapes/`）；复合容器测试实现 `TestCompositeBox`、`BadgeCard`、`SquareShapeProvider` | `create` 未知类型报 `error: unknown shape type: <type> (is the plugin loaded?)`；SVG 中未知标签报 `error: invalid SVG: unknown shape type: <tag> (is the plugin loaded?)`；带 `data-kind` 的 `<g>` 在未装插件时退化为内置 `g` provider 并保留 `data-kind` 属性 | 缺少 `type`/`svgTag`/`isContainer`/`create`/`fromSvg` 分别报 `invalid shape provider` 或具体字段缺失错误；重名报 `duplicate registration: shapes/<type>`；`create`/`fromSvg` 抛错由 `CommandRunner` 或 `SvgCodec` 原子拒绝并保留原文档 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[tree-and-container.test.ts](../tests/tree-and-container.test.ts)、[phase1-baseline.test.ts](../tests/phase1-baseline.test.ts) |
-| `Command` / `CommandProvider` | [Command.ts](../src/application/Command.ts) & [CommandProvider.ts](../src/application/CommandProvider.ts)<br/>定义命令名称、语法/说明、`help` 渲染及命令实例构造 | `PluginContext.registerCommand()` → `CommandRegistry.register()` | [CommandRegistry.ts](../src/application/CommandRegistry.ts) `create()`；[CommandParser.ts](../src/presentation/CommandParser.ts) `CommandParser.parse()`；[CommandRunner.ts](../src/presentation/CommandRunner.ts) `CommandRunner.run()`；[HelpCommand.ts](../src/application/commands/HelpCommand.ts) `HelpCommand.execute()` | 默认装配中的 19 条命令（`init`、`read`、`save`、`canvas`、`create`、`delete`、`move`、`scale`、`set`、`group`、`ungroup`、`addto`、`front`、`back`、`tree`、`show`、`help`、`undo`、`redo`）；测试命令 `PingCommand`、`CountLeafCommand`、`NoDocEnvCommand` | 未注册命令报 `error: unknown command: <name>`；不加载额外命令时 `help` 与 Phase 1 逐字节相同；不访问 `editor.document` 的命令在未 `init`/`read` 时仍可执行 | 缺少 `name`/`usage`/`description`/`create` 或 `renderHelp` 非函数报 `invalid command provider`；重名报 `duplicate registration: commands/<name>`；`execute()` 抛错由 `CommandRunner.run()` 转为单行 `error: ...`，失败编辑不入历史 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts)、[phase1-baseline.test.ts](../tests/phase1-baseline.test.ts) |
+| `Command` / `CommandProvider` | [Command.ts](../src/application/Command.ts) & [CommandProvider.ts](../src/application/CommandProvider.ts)<br/>定义命令名称、语法/说明、`help` 渲染及命令实例构造 | `PluginContext.registerCommand()` → `CommandRegistry.register()` | [CommandRegistry.ts](../src/application/CommandRegistry.ts) `create()`；[CommandParser.ts](../src/presentation/CommandParser.ts) `CommandParser.parse()`；[CommandRunner.ts](../src/presentation/CommandRunner.ts) `CommandRunner.run()`；[HelpCommand.ts](../src/application/commands/HelpCommand.ts) `HelpCommand.execute()` | 默认装配中的 19 条命令（`init`、`read`、`save`、`canvas`、`create`、`delete`、`move`、`scale`、`set`、`group`、`ungroup`、`addto`、`front`、`back`、`tree`、`show`、`help`、`undo`、`redo`）；可选命令 [StatsCommand](../src/plugins/stats/index.ts) 和 [DirCommand](../src/plugins/dir/index.ts)；测试命令 `PingCommand`、`CountLeafCommand`、`NoDocEnvCommand` | 未注册命令报 `error: unknown command: <name>`；不加载额外命令时 `help` 与 Phase 1 逐字节相同；不访问 `editor.document` 的命令在未 `init`/`read` 时仍可执行 | 缺少 `name`/`usage`/`description`/`create` 或 `renderHelp` 非函数报 `invalid command provider`；重名报 `duplicate registration: commands/<name>`；`execute()` 抛错由 `CommandRunner.run()` 转为单行 `error: ...`，失败编辑不入历史 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts)、[phase1-baseline.test.ts](../tests/phase1-baseline.test.ts) |
 | `TreeDecorator` | [TreeDecorator.ts](../src/application/TreeDecorator.ts)<br/>为 `tree` / `tree <id>` 的根行与每个图形行尾追加标签，并可监听 `Editor` 成功提交事件维护实例内状态 | `PluginContext.registerTreeDecorator()` → `PluginRegistry.listTreeDecorators()` & `dispatchEditorEvent()` | [TreeFormatter.ts](../src/application/TreeFormatter.ts) `TreeFormatter.tree()`、`formatShapeLine()`、`applyDecorators()`、`branches()`；[TreeCommand.ts](../src/application/commands/TreeCommand.ts) `TreeCommand.execute()`；[Editor.ts](../src/application/Editor.ts) `Editor.emit()`、`getTreeState()` | 测试实现：`TypeLabelDecorator`、`DirtyStarDecorator`、`card-tag` | 零装饰器时 `tree` / `tree <id>` 与 Phase 1 输出逐字节一致；`show` 不受装饰器影响 | 缺少 `name`/`decorate` 或 `onEditorEvent` 非函数报 `invalid tree decorator`；重名报 `duplicate registration: decorators/<name>`；`decorate()` 抛错在 `TreeFormatter.applyDecorators()` 包装为 `error: tree decorator "<name>" failed: <reason>`，文档与历史不变 | [tree-and-container.test.ts](../tests/tree-and-container.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts) |
 | `AttributeHandler` | [AttributeHandler.ts](../src/application/AttributeHandler.ts)<br/>为特定 `(shapeId, attr)` 定义领域语义与多节点属性修改，参与 `set` 单次原子事务 | `PluginContext.registerAttributeHandler()` → `PluginRegistry.listAttributeHandlers()` | [SetCommand.ts](../src/application/commands/SetCommand.ts) `SetCommand.apply()`；[AttributeDispatcher.ts](../src/application/AttributeDispatcher.ts) `AttributeDispatcher.dispatch()`；[ScopedAttributeTransaction.ts](../src/application/ScopedAttributeTransaction.ts)；[Editor.ts](../src/application/Editor.ts) `Editor.executeEdit()` | 测试实现：`box-attributes`（`fill` / `label`）、`card-attributes`、`palette-sync` 等 | 零处理器命中时回退 Phase 1 `Shape.setAttribute()`（保留白名单及 `error: unknown attribute: <attr>`） | 缺少 `name`/`handles`/`apply` 报 `invalid attribute handler`；重名报 `duplicate registration: attributes/<name>`；多命中拒绝并按字典序报 `error: conflicting attribute handlers: <id>.<attr> (<names>)`；返回 Promise 报 `attribute handler "<name>" must be synchronous`；过期访问事务报 `attribute transaction is no longer active`；任何异常回滚副本且不转入默认 setter | [attribute-handler.test.ts](../tests/attribute-handler.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts) |
 
@@ -244,13 +292,22 @@ PLG --> EXT : 仅依赖公开抽象与扩展点
 | ADR（≥ 3 条） | **ADR 0001、0003、0004 已编写** | 见 ADR 索引 |
 | 双装配入口、配置与失败回滚 | **已用独立测试插件验证** | 成员 B，见[加载器测试](../tests/plugin-loader.test.ts)与[双装配 CLI 测试](../tests/plugin-assembly-cli.test.ts) |
 | `box`、`modified-star`、Phase 1 §6.1 回放 | **成员 C 已完成实现与双装配验收** | 见下方成员 C 交付记录 |
-| `stats`、`dir`、VSCode 扩展 A.1–A.3、tag `p2` | **待后续节点完成** | 由成员 B/D 联调，成员 B 统筹打 `p2` 标签 |
+| `stats`、`dir` | 已接入代码与配置两种装配 | [成员 D 命令插件](#成员-d-命令插件) |
+| VSCode 扩展 A.1–A.3 | 已收录扩展源码、示例、测试、两项截图与复用分析 | [扩展源码](../vscode-extension/) · [运行与验收](#vscode-扩展) |
+| tag `p2` 与最终度量 | 待全组收尾 | 成员 B 统筹 |
 
 ### 双装配使用方法
 
-**方式 A**　在 [main.ts](../src/presentation/main.ts) 的 `plugins` 数组中添加条目。例如，安装名为 `@team/example` 的插件后，可添加 `{ module: '@team/example', load: () => import('@team/example'), options: { label: 'demo' } }`。两个字段指向同一插件包，`module` 用于定位清单，字面量 `import` 给出类型可检查的代码入口。延迟执行导入使单个包求值失败时其他插件仍可启动。运行 `npm run cli` 即可使用该列表。[可运行的测试组合根](../tests/fixtures/plugin-assembly/code-main.ts)
+**方式 A**　在启动入口的 `plugins` 数组中选择插件。每一项通过 `module` 定位包清单，通过字面量 `import` 指定可类型检查的入口，`options` 为可选参数。以 `npm run cli -- --with-plugins` 启动该列表，编译后可用 `node dist/presentation/main.js --with-plugins`。无参数启动使用 Phase 1 内置装配。[启动入口](../src/presentation/main.ts) · [带 options 的测试组合根](../tests/fixtures/plugin-assembly/code-main.ts)
 
 **方式 B**　在 [plugins.config.json](../plugins.config.json) 中写入插件列表，例如 `{"plugins":[{"module":"@team/example","options":{"label":"demo"}}]}`。运行 `npm run cli -- --config plugins.config.json`，可与 `--script <file>` 或 `--help` 合用。相对路径以配置文件所在目录为基准，包名从该目录解析。宿主先校验整份配置，再按数组顺序加载。`enabled: false` 跳过模块解析和求值。语法或结构有误时打印 `error: invalid plugin config` 并以内置能力启动。
+
+`--with-plugins` 可以放在 `--help` 或 `--script <file>` 前后。紧跟 `--script` 的参数始终作为文件名，文件名为 `--with-plugins` 或 `--config` 时也按此规则处理。以下两种参数错误都会在加载插件和执行脚本前以状态码 1 退出。
+
+| 参数错误 | CLI 输出 |
+| --- | --- |
+| 重复指定 `--with-plugins` | `error: duplicate option: --with-plugins` |
+| 同时指定 `--with-plugins` 和 `--config`，任意顺序 | `error: --with-plugins cannot be used with --config` |
 
 插件默认导出含同步 `activate(ctx, options)` 的对象。两种入口均将各条目的 `options` 对象作为第二个参数传入，省略时为 `undefined`。包清单的 `contributes` 使用 `shapes`、`commands`、`decorators`、`attributes` 四个名称数组，各类缺省为空。插件自身求值或导入依赖失败会得到 `plugin failed to load` 诊断，激活中抛错会得到 `plugin failed to activate` 诊断。[测试插件清单](../tests/fixtures/plugin-assembly/ping/package.json)
 
@@ -287,6 +344,27 @@ A、B 接入提交的父提交均为上游 `d3203f1`。逐项检查 `git diff --
 AI 协作核验中，最初拟将插件包的 `main` 指向编译后的 `index.js`。在源码模式用 `createRequire().resolve()` 验证时出现 DEP0128，因为源码目录只有 `index.ts`。去掉冗余字段后，源码目录和编译目录分别按各自的默认索引解析。回放预期保留现有 `tree` 对显式 `stroke=black` 的输出，按真实 CLI 的格式逐字节核验。
 
 完整回归还发现原度量测试将 `HEAD` 的插件数固定为 0。测试改为按 Git 文件清单验证 `HEAD`，保留对 `final` 的固定断言，适用于后续成员继续加入插件。
+
+### 成员 D 命令插件
+
+`stats` 和 `dir` 各有独立的包清单和命令提供者。提供者声明命令名、零参数语法和 `help` 文案。把任一配置条目标为 `"enabled": false` 后，该命令从帮助中消失，调用会得到 `error: unknown command: <name>`。[stats 插件](../src/plugins/stats/index.ts) · [dir 插件](../src/plugins/dir/index.ts) · [配置](../plugins.config.json)
+
+`stats` 从 `Editor.viewDocument().children` 按当前子节点顺序深度优先遍历。容器计入 `containers`，并继续访问其子节点，因此 `box` 内的矩形和文字各自计数。叶子类型按首次出现顺序输出，`total` 为叶子总数。空画布输出 `(total 0, containers 0)`。
+
+| 适配器模式角色 | 在 `dir` 中的职责 |
+| --- | --- |
+| 客户端 `DirCommand` | 通过目录接口取数，分组排序，生成输出行。 |
+| 目标接口 `DirectoryAccess` | `currentDirectory()` 返回工作目录，`list(path)` 返回直接子项的名称和种类。 |
+| 适配器 `NodeDirectoryAccess` | 调用 Node API，将 `Dirent` 转换成 `DirectoryEntry`。插件激活时向命令提供者注入此实例，测试时可注入替身。 |
+| 被适配者 | Node 的 `process.cwd()` 和 `fs.promises.readdir(path, { withFileTypes: true })`。 |
+
+`dir` 以 CLI 进程的工作目录为准，启动后即可使用。先列目录（`[DIR]`），再列普通文件（`[FILE]`），最后列符号链接和其他特殊项（`[OTHER]`）。各标记和名称之间有两个空格。每组按原始名称的 UTF-16 码元升序排列。隐藏项照常显示，跳过 `.` 与 `..`，符号链接只显示自身。名称含回车或换行时用 JSON 字符串形式显示，以保证每项占一行。[目录访问接口与 Node 适配器](../src/plugins/dir/DirectoryAccess.ts)
+
+空目录输出 `(empty directory)`。目录读取失败时输出 `error: cannot read directory: <path>`，若进程连当前绝对路径也无法取得，目标显示为 `.`。两条命令均在编辑事务之外执行。测试在同时存在可撤销、可重做编辑时检查文档、保存点和两侧历史。[dir 测试](../tests/dir-plugin.test.ts) · [stats 测试](../tests/stats-plugin.test.ts)
+
+执行 `node --import tsx --test tests/command-plugins-cli.test.ts` 可复现双装配比较。两次使用同一固定工作目录，命令输入、stdout 捕获和读写的 SVG 均位于该目录之外。测试比对预期输出、两次 stdout 和 stderr 的字节、退出码及生成的 SVG，并验证分别禁用两条命令时的帮助和诊断。[输入会话](transcript/phase2-commands.commands) · [预期输出](transcript/phase2-commands.stdout.txt) · [双装配测试](../tests/command-plugins-cli.test.ts)
+
+联调时发现成员 C 的双标签回放直接读取全组配置，新增命令后两边实际加载的插件集合会不同。该回放改为按场景显式列出 `box` 或 `box` 与 `modified-star`，四插件组合则由上述命令会话验证。[box 与树标签回放测试](../tests/member-c-transcript.test.ts)
 
 ## Phase 2 过程记录与一致性自查
 

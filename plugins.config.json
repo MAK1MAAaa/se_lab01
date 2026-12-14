@@ -1,6 +1,8 @@
 {
   "plugins": [
     { "module": "./src/plugins/box" },
-    { "module": "./src/plugins/modified-star" }
+    { "module": "./src/plugins/modified-star" },
+    { "module": "./src/plugins/stats" },
+    { "module": "./src/plugins/dir" }
   ]
 }
