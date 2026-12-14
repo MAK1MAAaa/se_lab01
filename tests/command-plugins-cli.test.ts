@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -44,15 +44,47 @@ test('code and config replay stats and dir byte-for-byte in the same fixed worki
   assert.deepEqual(code.stderr, Buffer.alloc(0));
   assert.deepEqual(code.stdout, await readFile(expected));
   const codeSvg = await readFile(saved);
-  await rm(saved);
-  assert.deepEqual(run(cwd, ['--config', config, ...script]), code);
-  assert.deepEqual(await readFile(saved), codeSvg);
+  for (const args of [[...script, '--with-plugins'], ['--config', config, ...script]]) {
+    await rm(saved);
+    assert.deepEqual(run(cwd, args), code);
+    assert.deepEqual(await readFile(saved), codeSvg);
+  }
 
   const help = run(cwd, ['--with-plugins', '--help']);
   assert.equal(help.status, 0);
   assert.match(help.stdout.toString(), /^stats +Count leaves/m);
   assert.match(help.stdout.toString(), /^dir +List entries/m);
+  assert.deepEqual(run(cwd, ['--help', '--with-plugins']), help);
   assert.deepEqual(run(cwd, ['--config', config, '--help']), help);
+});
+
+test('--script consumes its next argument even when the filename looks like an assembly flag', async (t) => {
+  const { cwd } = await workspace(t);
+  for (const filename of ['--with-plugins', '--config']) {
+    await writeFile(join(cwd, filename), 'init\nstats\n');
+    const result = run(cwd, ['--with-plugins', '--script', filename]);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.toString(), 'canvas 800x600 created\n(total 0, containers 0)\n');
+    assert.deepEqual(result.stderr, Buffer.alloc(0));
+  }
+});
+
+test('duplicate and conflicting assembly flags fail before script execution', async (t) => {
+  const { root, cwd } = await workspace(t);
+  const script = join(root, 'commands.txt');
+  await writeFile(script, 'init\nsave unexpected.svg\n');
+  const conflict = 'error: --with-plugins cannot be used with --config';
+  for (const { args, error } of [
+    { args: ['--with-plugins', '--script', script, '--with-plugins'], error: 'error: duplicate option: --with-plugins' },
+    { args: ['--with-plugins', '--config', config, '--script', script], error: conflict },
+    { args: ['--config', config, '--script', script, '--with-plugins'], error: conflict },
+  ]) {
+    const result = run(cwd, args);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout.toString(), `${error}\n`);
+    assert.deepEqual(result.stderr, Buffer.alloc(0));
+    assert.deepEqual(await readdir(cwd), []);
+  }
 });
 
 test('each command can be disabled independently in config, including its help entry', async (t) => {

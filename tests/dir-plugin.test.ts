@@ -43,6 +43,18 @@ test('dir works before init and validates arguments before touching the director
   assert.equal(editor.hasDocument, false);
 });
 
+test('dir reports "." if the working directory is unavailable and can retry', async (t) => {
+  const directory = new StubDirectory();
+  t.mock.method(directory, 'currentDirectory', () => {
+    throw new Error('working directory removed');
+  }, { times: 1 });
+  const { runner } = withDirectory(directory);
+  assert.deepEqual(await runner.run('dir'), ['error: cannot read directory: .']);
+  assert.deepEqual(directory.requests, []);
+  assert.deepEqual(await runner.run('dir'), ['(empty directory)']);
+  assert.deepEqual(directory.requests, ['/work/project']);
+});
+
 test('dir groups and sorts raw names independently of adapter order', async () => {
   const directory = new StubDirectory();
   const { runner } = withDirectory(directory);

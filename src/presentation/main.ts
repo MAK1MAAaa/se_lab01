@@ -9,10 +9,34 @@ const plugins: readonly CodePlugin[] = [
   { module: './plugins/dir', load: () => import('../plugins/dir/index.js') },
 ];
 
+function optionError(message: string): void {
+  process.stdout.write(`error: ${message}\n`);
+  process.exitCode = 1;
+}
+
 const args = process.argv.slice(2);
-if (args[0] === '--with-plugins') {
-  const moduleRoot = fileURLToPath(new URL('../', import.meta.url));
-  await startCli(args.slice(1), plugins, moduleRoot);
+const cliArgs: string[] = [];
+let withPluginsCount = 0;
+let hasConfig = false;
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i]!;
+  if (arg === '--with-plugins') {
+    withPluginsCount++;
+    continue;
+  }
+  if (arg === '--config') hasConfig = true;
+  cliArgs.push(arg);
+  // A script filename can itself be "--with-plugins" or "--config".
+  if (arg === '--script' && i + 1 < args.length) cliArgs.push(args[++i]!);
+}
+
+if (withPluginsCount === 0) {
+  await startCli(cliArgs);
+} else if (withPluginsCount > 1) {
+  optionError('duplicate option: --with-plugins');
+} else if (hasConfig) {
+  optionError('--with-plugins cannot be used with --config');
 } else {
-  await startCli(args);
+  const moduleRoot = fileURLToPath(new URL('../', import.meta.url));
+  await startCli(cliArgs, plugins, moduleRoot);
 }

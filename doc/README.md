@@ -254,6 +254,13 @@ PLG --> EXT : 仅依赖公开抽象与扩展点
 
 **方式 B**　在 [plugins.config.json](../plugins.config.json) 中写入插件列表，例如 `{"plugins":[{"module":"@team/example","options":{"label":"demo"}}]}`。运行 `npm run cli -- --config plugins.config.json`，可与 `--script <file>` 或 `--help` 合用。相对路径以配置文件所在目录为基准，包名从该目录解析。宿主先校验整份配置，再按数组顺序加载。`enabled: false` 跳过模块解析和求值。语法或结构有误时打印 `error: invalid plugin config` 并以内置能力启动。
 
+`--with-plugins` 可以放在 `--help` 或 `--script <file>` 前后。紧跟 `--script` 的参数始终作为文件名，文件名为 `--with-plugins` 或 `--config` 时也按此规则处理。以下两种参数错误都会在加载插件和执行脚本前以状态码 1 退出。
+
+| 参数错误 | CLI 输出 |
+| --- | --- |
+| 重复指定 `--with-plugins` | `error: duplicate option: --with-plugins` |
+| 同时指定 `--with-plugins` 和 `--config`，任意顺序 | `error: --with-plugins cannot be used with --config` |
+
 插件默认导出含同步 `activate(ctx, options)` 的对象。两种入口均将各条目的 `options` 对象作为第二个参数传入，省略时为 `undefined`。包清单的 `contributes` 使用 `shapes`、`commands`、`decorators`、`attributes` 四个名称数组，各类缺省为空。插件自身求值或导入依赖失败会得到 `plugin failed to load` 诊断，激活中抛错会得到 `plugin failed to activate` 诊断。[测试插件清单](../tests/fixtures/plugin-assembly/ping/package.json)
 
 ## ADR 索引

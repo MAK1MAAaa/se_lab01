@@ -121,6 +121,8 @@ npm run cli -- --with-plugins
 npm run cli -- --config plugins.config.json
 ```
 
+`--with-plugins` 可放在 `--help` 或 `--script <file>` 前后，例如 `npm run cli -- --help --with-plugins`。重复指定 `--with-plugins` 或同时使用 `--config` 时，CLI 会在执行脚本前报错并以状态码 1 退出。
+
 输入 `dir` 查看 CLI 工作目录，输入 `stats` 统计当前画布中的叶子图形和容器。配置条目的 `enabled` 可分别控制各插件。[双装配使用方法](doc/README.md#双装配使用方法) · [命令插件与目录适配器](doc/README.md#成员-d-命令插件)
 
 ```sh
