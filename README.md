@@ -4,7 +4,9 @@ Git 仓库：[https://github.com/MAK1MAAaa/se_lab01](https://github.com/MAK1MAAa
 
 Phase 1 基线标签：[final](https://github.com/MAK1MAAaa/se_lab01/tree/final)（当前 `main` 已合入 Phase 2 成员 A 的 CLI 插件式内核与初始代码度量；待全组插件完成后统一打 `p2` 标签）
 
-作业提交文件：[doc/README.md](doc/README.md)，包含仓库地址、架构方案、扩展点清单、过程记录、一致性自查与质量保证手段，可单独提交。
+项目文档包含架构方案、扩展点清单、过程记录和验收证据。[doc/README.md](doc/README.md)
+
+VSCode 扩展是独立的 TypeScript 项目。在 VSCode 中打开 `vscode-extension/` 文件夹即可使用扩展的调试配置。[扩展源码与启动步骤](vscode-extension/) · [运行截图、设计模式与 Phase 1 复用分析](doc/README.md#vscode-扩展)
 
 TypeScript 面向对象实现，默认内置六种 SVG 元素与 19 条命令，并已开放四类插件扩展点。架构与过程见 [doc/README.md](doc/README.md)，扩展接口见 [doc/phase2-extension-api.md](doc/phase2-extension-api.md)，Phase 1 逐项验收证据见 [需求复核报告](doc/requirement-checklist.md)，任务原文归档见 [docx/](docx/)（[Phase 1](docx/phase_cli_1.md) · [Phase 2](docx/phase_cli_2-研-1.md)）。
 

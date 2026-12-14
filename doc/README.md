@@ -169,6 +169,54 @@ Git 开发过程保留方案、领域、命令与 IO、测试、文档等五次�
 
 ---
 
+# VSCode 扩展
+
+扩展位于 `vscode-extension/`，使用自己的依赖锁文件和构建配置。源码、测试、示例和截图取自独立仓库的 `7ae5f56`，本节补充同仓运行步骤与复用分析。[扩展目录](../vscode-extension/) · [原始版本](https://github.com/lazyy11/svg-vscode-extension/tree/7ae5f56a1d37136dbe69fdafa3f0bf400d7c98bd)
+
+从仓库根目录执行以下命令。
+
+```sh
+cd vscode-extension
+npm ci
+npm run compile
+npm test
+```
+
+在 VSCode 中单独打开 `vscode-extension/`，按 **F5** 启动扩展开发宿主。在新窗口打开该目录下的 `examples/`，用文本编辑器查看 `demo.svg`。[示例文件](../vscode-extension/examples/demo.svg) · [调试配置](../vscode-extension/.vscode/launch.json)
+
+## A.1 文件标记
+
+Explorer 在 `demo.svg` 和 `malformed.svg` 旁显示 `[]`。扩展只按路径和文件类型判断，普通文本文件 `notes.txt` 和目录 `fake.svg/` 均无标记。
+
+![Explorer 中两个 SVG 文件显示方括号，文本文件和目录没有标记](../vscode-extension/docs/images/vscode-svg-badge.png)
+
+## A.2 大纲与源码定位
+
+在 Outline 中展开 `svg#canvas → g#flowchart → g#node-start`。选中 `rect#start` 后，编辑器定位到第 12 行的 `rect` 标签名。同级的 `text` 缺少 id，大纲直接显示标签名。
+
+![Outline 中选中 rect#start，编辑器定位到 demo.svg 的第 12 行](../vscode-extension/docs/images/vscode-svg-outline.png)
+
+用 VSCode 1.149.0 的扩展宿主验证编辑过程。把 `id="start"` 改为 `id="begin"`，保存前大纲已显示 `rect#begin`。删除 `</svg>` 后符号列表为空，恢复原文后 `rect#start` 重新出现。打开残缺示例也得到空列表。[残缺示例](../vscode-extension/examples/malformed.svg) · [解析与恢复测试](../vscode-extension/test/svgOutlineParser.test.ts) · [符号范围测试](../vscode-extension/test/svgDocumentSymbolProvider.test.ts)
+
+## A.3 宿主调用与设计模式
+
+VSCode 按 `onStartupFinished` 激活扩展。`activate(context)` 注册文件装饰和文档符号两个提供者，把注册返回的对象交给 `context.subscriptions` 管理。Explorer 请求装饰信息时，扩展返回 `FileDecoration`。打开或编辑 SVG 文本时，扩展读取当前文本并返回嵌套的 `DocumentSymbol[]`。VSCode 负责绘制标记和大纲、响应点击以及定位源码。[扩展入口](../vscode-extension/src/extension.ts) · [注册测试](../vscode-extension/test/extension.test.ts)
+
+- **Decorator** 的共同点是为现有对象附加展示信息。经典装饰器与组件实现相同接口，持有组件并转发调用。这里 VSCode 持有 Explorer 节点，按 URI 回调 `FileDecorationProvider`，再把提供者返回的标记叠加到原有文件名旁。[文件装饰提供者](../vscode-extension/src/providers/svgFileDecorationProvider.ts)
+- **Adapter** 通过对象组合转换接口。两个提供者分别实现 VSCode 要求的接口，持有 `SvgFileRule` 和 `SvgOutlineParser`。前者把文件判定结果转换为装饰，后者用 `document.positionAt()` 把元素和标签名的字符偏移转换为 `range` 与 `selectionRange`。[符号提供者](../vscode-extension/src/providers/svgDocumentSymbolProvider.ts)
+
+### Phase 1 代码复用分析
+
+| 环节 | Phase 1 的行为 | 扩展的取舍 |
+| --- | --- | --- |
+| 解析 | `SvgCodec.decode()` 检查根元素和命名空间，`readShape()` 通过工厂构造图形，给匿名元素补 id。 | `SvgOutlineParser.parse()` 直接扫描编辑中的文本，保留原始标签、可选 id 和字符偏移。这样 `<text>` 显示为 `text`，半写的标签也可以暂时返回空大纲。 |
+| 模型 | `Shape` 需要非空 id，`Group` 维护子节点与父指针，供移动、分组等编辑操作使用。 | 沿用有序子树结构。`SvgOutlineNode` 保存元素范围和标签名范围，支持无 id 元素及准确跳转。CLI 图形模型缺少这两组源码位置。 |
+| 遍历 | `TreeFormatter.branches()` 按子节点顺序深度优先访问，将缩进、连接线和图形摘要拼成文本行。 | 复用遍历顺序。`toDocumentSymbol()` 递归构造 `children`，保留层级与选区，交由 VSCode 绘制。 |
+
+可对照 `final` 标签中的实现和扩展的定位模型。[SvgCodec](https://github.com/MAK1MAAaa/se_lab01/blob/final/src/infrastructure/SvgCodec.ts) · [Shape](https://github.com/MAK1MAAaa/se_lab01/blob/final/src/domain/Shape.ts) · [TreeFormatter](https://github.com/MAK1MAAaa/se_lab01/blob/final/src/application/TreeFormatter.ts) · [SvgOutlineParser](../vscode-extension/src/core/svgOutlineParser.ts) · [SvgOutlineNode](../vscode-extension/src/core/svgOutlineNode.ts)
+
+---
+
 # Lab1 Phase 2：CLI 内核与扩展点（成员 A）
 
 本节记录 Phase 2 中 CLI 微内核与四类扩展点的设计与实现，对应 `main` 当前的「框架可扩展」过程节点（PR #2 已合入 `main`，Phase 1 `final` 标签保留于 `e422167`）。范围覆盖成员 A 交付的扩展点契约、每实例注册表与暂存回滚边界、默认装配迁移（6 种图形 + 19 条命令）、树装饰与复合容器接缝、属性事务分发、ADR 1、Phase 1 字节级回归以及初始 `docs/metrics/` 生成脚本。正式外部插件（`box`、`modified-star`、`stats`、`dir`）、配置文件加载器、VSCode 扩展和 DSH 插件分别由成员 B/C/D 基于本节契约继续集成，内核侧当前以测试插件与夹具完成全链路验证。
@@ -245,7 +293,7 @@ PLG --> EXT : 仅依赖公开抽象与扩展点
 | 双装配入口、配置与失败回滚 | **已用独立测试插件验证** | 成员 B，见[加载器测试](../tests/plugin-loader.test.ts)与[双装配 CLI 测试](../tests/plugin-assembly-cli.test.ts) |
 | `box`、`modified-star`、Phase 1 §6.1 回放 | **成员 C 已完成实现与双装配验收** | 见下方成员 C 交付记录 |
 | `stats`、`dir` | 已接入代码与配置两种装配 | [成员 D 命令插件](#成员-d-命令插件) |
-| VSCode 扩展 A.1–A.3 | 源码、示例、测试与两项截图在独立仓库 | [扩展源码](https://github.com/lazyy11/svg-vscode-extension/tree/7ae5f56a1d37136dbe69fdafa3f0bf400d7c98bd) · [运行说明、截图与模式分析](https://github.com/lazyy11/svg-vscode-extension/blob/7ae5f56a1d37136dbe69fdafa3f0bf400d7c98bd/docs/README.md) |
+| VSCode 扩展 A.1–A.3 | 已收录扩展源码、示例、测试、两项截图与复用分析 | [扩展源码](../vscode-extension/) · [运行与验收](#vscode-扩展) |
 | tag `p2` 与最终度量 | 待全组收尾 | 成员 B 统筹 |
 
 ### 双装配使用方法
