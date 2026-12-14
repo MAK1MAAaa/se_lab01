@@ -219,7 +219,7 @@ VSCode 按 `onStartupFinished` 激活扩展。`activate(context)` 注册文件�
 
 # Lab1 Phase 2：CLI 内核与扩展点（成员 A）
 
-本节记录 Phase 2 中 CLI 微内核与四类扩展点的设计与实现，对应 `main` 当前的「框架可扩展」过程节点（PR #2 已合入 `main`，Phase 1 `final` 标签保留于 `e422167`）。范围覆盖成员 A 交付的扩展点契约、每实例注册表与暂存回滚边界、默认装配迁移（6 种图形 + 19 条命令）、树装饰与复合容器接缝、属性事务分发、ADR 1、Phase 1 字节级回归以及初始 `docs/metrics/` 生成脚本。正式外部插件（`box`、`modified-star`、`stats`、`dir`）、配置文件加载器、VSCode 扩展和 DSH 插件分别由成员 B/C/D 基于本节契约继续集成，内核侧当前以测试插件与夹具完成全链路验证。
+本节记录 Phase 2 的 CLI 插件式微内核、四类扩展点、双装配加载器以及全部正式插件的架构与验收记录（Phase 1 `final` 标签保留于 `e422167`）。成员 A 完成了内核扩展点契约、每实例注册表与暂存回滚、默认装配迁移（6 种图形 + 19 条命令）、树装饰与复合容器接缝、属性事务分发、ADR 0001、Phase 1 字节回归与 `docs/metrics/` 生成脚本（PR #2）；随后成员 B 合入了双装配加载器与故障恢复（PR #4），成员 C 合入了 `box` 与 `modified-star` 插件及 ADR 0003/0004（PR #3），成员 D 合入了 `stats`、`dir` 命令插件与 `vscode-extension/` 扩展（PR #5）。当前 `main` 已集齐上述全部 CLI 扩展与 VSCode 扩展交付项。
 
 - 完整接口参考：[Phase 2 扩展接口文档](phase2-extension-api.md)
 - 需求与计划归档：[Phase 1 作业原文](../docx/phase_cli_1.md) · [Phase 2 作业原文](../docx/phase_cli_2-研-1.md) · [成员 A 实施计划](../docx/phase2-cli-kernel.md)
@@ -231,29 +231,30 @@ VSCode 按 `onStartupFinished` 激活扩展。`activate(context)` 注册文件�
 
 | 扩展点 | 接口文件与职责 | 注册入口 | 内核调用位置（真实文件与函数名） | 已有实现 | 禁用 / 未加载扩展时的行为 | 契约违规报错 | 验证测试 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `PluginContext` / `Plugin` | [PluginContext.ts](../src/application/PluginContext.ts)<br/>向插件暴露受约束的四类注册方法；由 [PluginRegistry.ts](../src/application/PluginRegistry.ts) 与 [StagedPluginContext.ts](../src/application/StagedPluginContext.ts) 提供每实例注册隔离、清单核对与原子回滚 | `PluginRegistry.activatePlugin()` / `beginStaging()` / `AppRuntime.activatePlugin()` | [AppRuntime.ts](../src/assembly/AppRuntime.ts) 构造器（默认加载 `BuiltinPlugin`）与 `activatePlugin()`；[PluginRegistry.ts](../src/application/PluginRegistry.ts) `activatePlugin()`、`beginStaging()`、`verifyContributes()` | [BuiltinPlugin.ts](../src/assembly/BuiltinPlugin.ts)；测试插件见 `tests/*.test.ts` | 仅激活 `BuiltinPlugin` 时，CLI 与 Phase 1 逐字节一致；空 `PluginRegistry` 不预注册任何内置类型或命令 | 重名报 `duplicate registration: <category>/<name>`；空名报 `invalid registration name for <category>: <empty>`；清单不一致报 `plugin manifest mismatch: <name> (declared: …, registered: …)`；闭合会话继续注册报 `staging session is already closed`；`activate` 抛错自动回滚全部暂存项 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts) |
-| `ShapeProvider` | [ShapeProvider.ts](../src/domain/ShapeProvider.ts)<br/>定义图形类型注册名、对应 SVG 标签、容器标志、CLI `create` 构造与 SVG `fromSvg` 读回 | `PluginContext.registerShape()` → `ShapeFactory.register()` | [ShapeFactory.ts](../src/domain/ShapeFactory.ts) `create()`、`resolveSvgProvider()`、`fromAttributes()`；[CreateCommand.ts](../src/application/commands/CreateCommand.ts) `CreateCommand.apply()`；[SvgCodec.ts](../src/infrastructure/SvgCodec.ts) `SvgCodec.readShape()`；[HelpCommand.ts](../src/application/commands/HelpCommand.ts) `HelpCommand.execute()` | 默认装配中的 6 类：`RectShapeProvider`、`CircleShapeProvider`、`EllipseShapeProvider`、`LineShapeProvider`、`TextShapeProvider`、`GroupShapeProvider`（`src/assembly/shapes/`）；复合容器测试实现 `TestCompositeBox`、`BadgeCard`、`SquareShapeProvider` | `create` 未知类型报 `error: unknown shape type: <type> (is the plugin loaded?)`；SVG 中未知标签报 `error: invalid SVG: unknown shape type: <tag> (is the plugin loaded?)`；带 `data-kind` 的 `<g>` 在未装插件时退化为内置 `g` provider 并保留 `data-kind` 属性 | 缺少 `type`/`svgTag`/`isContainer`/`create`/`fromSvg` 分别报 `invalid shape provider` 或具体字段缺失错误；重名报 `duplicate registration: shapes/<type>`；`create`/`fromSvg` 抛错由 `CommandRunner` 或 `SvgCodec` 原子拒绝并保留原文档 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[tree-and-container.test.ts](../tests/tree-and-container.test.ts)、[phase1-baseline.test.ts](../tests/phase1-baseline.test.ts) |
-| `Command` / `CommandProvider` | [Command.ts](../src/application/Command.ts) & [CommandProvider.ts](../src/application/CommandProvider.ts)<br/>定义命令名称、语法/说明、`help` 渲染及命令实例构造 | `PluginContext.registerCommand()` → `CommandRegistry.register()` | [CommandRegistry.ts](../src/application/CommandRegistry.ts) `create()`；[CommandParser.ts](../src/presentation/CommandParser.ts) `CommandParser.parse()`；[CommandRunner.ts](../src/presentation/CommandRunner.ts) `CommandRunner.run()`；[HelpCommand.ts](../src/application/commands/HelpCommand.ts) `HelpCommand.execute()` | 默认装配中的 19 条命令（`init`、`read`、`save`、`canvas`、`create`、`delete`、`move`、`scale`、`set`、`group`、`ungroup`、`addto`、`front`、`back`、`tree`、`show`、`help`、`undo`、`redo`）；可选命令 [StatsCommand](../src/plugins/stats/index.ts) 和 [DirCommand](../src/plugins/dir/index.ts)；测试命令 `PingCommand`、`CountLeafCommand`、`NoDocEnvCommand` | 未注册命令报 `error: unknown command: <name>`；不加载额外命令时 `help` 与 Phase 1 逐字节相同；不访问 `editor.document` 的命令在未 `init`/`read` 时仍可执行 | 缺少 `name`/`usage`/`description`/`create` 或 `renderHelp` 非函数报 `invalid command provider`；重名报 `duplicate registration: commands/<name>`；`execute()` 抛错由 `CommandRunner.run()` 转为单行 `error: ...`，失败编辑不入历史 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts)、[phase1-baseline.test.ts](../tests/phase1-baseline.test.ts) |
-| `TreeDecorator` | [TreeDecorator.ts](../src/application/TreeDecorator.ts)<br/>为 `tree` / `tree <id>` 的根行与每个图形行尾追加标签，并可监听 `Editor` 成功提交事件维护实例内状态 | `PluginContext.registerTreeDecorator()` → `PluginRegistry.listTreeDecorators()` & `dispatchEditorEvent()` | [TreeFormatter.ts](../src/application/TreeFormatter.ts) `TreeFormatter.tree()`、`formatShapeLine()`、`applyDecorators()`、`branches()`；[TreeCommand.ts](../src/application/commands/TreeCommand.ts) `TreeCommand.execute()`；[Editor.ts](../src/application/Editor.ts) `Editor.emit()`、`getTreeState()` | 测试实现：`TypeLabelDecorator`、`DirtyStarDecorator`、`card-tag` | 零装饰器时 `tree` / `tree <id>` 与 Phase 1 输出逐字节一致；`show` 不受装饰器影响 | 缺少 `name`/`decorate` 或 `onEditorEvent` 非函数报 `invalid tree decorator`；重名报 `duplicate registration: decorators/<name>`；`decorate()` 抛错在 `TreeFormatter.applyDecorators()` 包装为 `error: tree decorator "<name>" failed: <reason>`，文档与历史不变 | [tree-and-container.test.ts](../tests/tree-and-container.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts) |
-| `AttributeHandler` | [AttributeHandler.ts](../src/application/AttributeHandler.ts)<br/>为特定 `(shapeId, attr)` 定义领域语义与多节点属性修改，参与 `set` 单次原子事务 | `PluginContext.registerAttributeHandler()` → `PluginRegistry.listAttributeHandlers()` | [SetCommand.ts](../src/application/commands/SetCommand.ts) `SetCommand.apply()`；[AttributeDispatcher.ts](../src/application/AttributeDispatcher.ts) `AttributeDispatcher.dispatch()`；[ScopedAttributeTransaction.ts](../src/application/ScopedAttributeTransaction.ts)；[Editor.ts](../src/application/Editor.ts) `Editor.executeEdit()` | 测试实现：`box-attributes`（`fill` / `label`）、`card-attributes`、`palette-sync` 等 | 零处理器命中时回退 Phase 1 `Shape.setAttribute()`（保留白名单及 `error: unknown attribute: <attr>`） | 缺少 `name`/`handles`/`apply` 报 `invalid attribute handler`；重名报 `duplicate registration: attributes/<name>`；多命中拒绝并按字典序报 `error: conflicting attribute handlers: <id>.<attr> (<names>)`；返回 Promise 报 `attribute handler "<name>" must be synchronous`；过期访问事务报 `attribute transaction is no longer active`；任何异常回滚副本且不转入默认 setter | [attribute-handler.test.ts](../tests/attribute-handler.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts) |
+| `PluginContext` / `Plugin` | [PluginContext.ts](../src/application/PluginContext.ts)<br/>向插件暴露受约束的四类注册方法；由 [PluginRegistry.ts](../src/application/PluginRegistry.ts) 与 [StagedPluginContext.ts](../src/application/StagedPluginContext.ts) 提供每实例注册隔离、清单核对与原子回滚 | `PluginRegistry.activatePlugin()` / `beginStaging()` / `AppRuntime.activatePlugin()` | [AppRuntime.ts](../src/assembly/AppRuntime.ts) 构造器（默认加载 `BuiltinPlugin`）与 `activatePlugin()`；[PluginRegistry.ts](../src/application/PluginRegistry.ts) `activatePlugin()`、`beginStaging()`、`verifyContributes()` | [BuiltinPlugin.ts](../src/assembly/BuiltinPlugin.ts)；4 个正式插件 [box](../src/plugins/box/index.ts)、[modified-star](../src/plugins/modified-star/index.ts)、[stats](../src/plugins/stats/index.ts)、[dir](../src/plugins/dir/index.ts)；测试插件见 `tests/*.test.ts` | 仅激活 `BuiltinPlugin` 时，CLI 与 Phase 1 逐字节一致；空 `PluginRegistry` 不预注册任何内置类型或命令 | 重名报 `duplicate registration: <category>/<name>`；空名报 `invalid registration name for <category>: <empty>`；清单不一致报 `plugin manifest mismatch: <name> (declared: …, registered: …)`；闭合会话继续注册报 `staging session is already closed`；`activate` 抛错自动回滚全部暂存项 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts)、[plugin-loader.test.ts](../tests/plugin-loader.test.ts)、[plugin-assembly-cli.test.ts](../tests/plugin-assembly-cli.test.ts) |
+| `ShapeProvider` | [ShapeProvider.ts](../src/domain/ShapeProvider.ts)<br/>定义图形类型注册名、对应 SVG 标签、容器标志、CLI `create` 构造与 SVG `fromSvg` 读回 | `PluginContext.registerShape()` → `ShapeFactory.register()` | [ShapeFactory.ts](../src/domain/ShapeFactory.ts) `create()`、`resolveSvgProvider()`、`fromAttributes()`；[CreateCommand.ts](../src/application/commands/CreateCommand.ts) `CreateCommand.apply()`；[SvgCodec.ts](../src/infrastructure/SvgCodec.ts) `SvgCodec.readShape()`；[HelpCommand.ts](../src/application/commands/HelpCommand.ts) `HelpCommand.execute()` | 默认装配中的 6 类：`RectShapeProvider`、`CircleShapeProvider`、`EllipseShapeProvider`、`LineShapeProvider`、`TextShapeProvider`、`GroupShapeProvider`（`src/assembly/shapes/`）；正式插件 [BoxShapeProvider](../src/plugins/box/index.ts)（`box` 复合容器）；测试实现 `TestCompositeBox`、`BadgeCard`、`SquareShapeProvider` | `create` 未知类型报 `error: unknown shape type: <type> (is the plugin loaded?)`；SVG 中未知标签报 `error: invalid SVG: unknown shape type: <tag> (is the plugin loaded?)`；带 `data-kind` 的 `<g>` 在未装插件时退化为内置 `g` provider 并保留 `data-kind` 属性 | 缺少 `type`/`svgTag`/`isContainer`/`create`/`fromSvg` 分别报 `invalid shape provider` 或具体字段缺失错误；重名报 `duplicate registration: shapes/<type>`；`create`/`fromSvg` 抛错由 `CommandRunner` 或 `SvgCodec` 原子拒绝并保留原文档 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[tree-and-container.test.ts](../tests/tree-and-container.test.ts)、[box-plugin.test.ts](../tests/box-plugin.test.ts)、[member-c-transcript.test.ts](../tests/member-c-transcript.test.ts)、[phase1-baseline.test.ts](../tests/phase1-baseline.test.ts) |
+| `Command` / `CommandProvider` | [Command.ts](../src/application/Command.ts) & [CommandProvider.ts](../src/application/CommandProvider.ts)<br/>定义命令名称、语法/说明、`help` 渲染及命令实例构造 | `PluginContext.registerCommand()` → `CommandRegistry.register()` | [CommandRegistry.ts](../src/application/CommandRegistry.ts) `create()`；[CommandParser.ts](../src/presentation/CommandParser.ts) `CommandParser.parse()`；[CommandRunner.ts](../src/presentation/CommandRunner.ts) `CommandRunner.run()`；[HelpCommand.ts](../src/application/commands/HelpCommand.ts) `HelpCommand.execute()` | 默认装配中的 19 条命令（`init`、`read`、`save`、`canvas`、`create`、`delete`、`move`、`scale`、`set`、`group`、`ungroup`、`addto`、`front`、`back`、`tree`、`show`、`help`、`undo`、`redo`）；正式插件 [StatsCommand](../src/plugins/stats/index.ts) 和 [DirCommand](../src/plugins/dir/index.ts)；测试命令 `PingCommand`、`CountLeafCommand`、`NoDocEnvCommand` | 未注册命令报 `error: unknown command: <name>`；不加载额外命令时 `help` 与 Phase 1 逐字节相同；不访问 `editor.document` 的命令在未 `init`/`read` 时仍可执行 | 缺少 `name`/`usage`/`description`/`create` 或 `renderHelp` 非函数报 `invalid command provider`；重名报 `duplicate registration: commands/<name>`；`execute()` 抛错由 `CommandRunner.run()` 转为单行 `error: ...`，失败编辑不入历史 | [plugin-kernel.test.ts](../tests/plugin-kernel.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts)、[stats-plugin.test.ts](../tests/stats-plugin.test.ts)、[dir-plugin.test.ts](../tests/dir-plugin.test.ts)、[command-plugins-cli.test.ts](../tests/command-plugins-cli.test.ts)、[phase1-baseline.test.ts](../tests/phase1-baseline.test.ts) |
+| `TreeDecorator` | [TreeDecorator.ts](../src/application/TreeDecorator.ts)<br/>为 `tree` / `tree <id>` 的根行与每个图形行尾追加标签，并可监听 `Editor` 成功提交事件维护实例内状态 | `PluginContext.registerTreeDecorator()` → `PluginRegistry.listTreeDecorators()` & `dispatchEditorEvent()` | [TreeFormatter.ts](../src/application/TreeFormatter.ts) `TreeFormatter.tree()`、`formatShapeLine()`、`applyDecorators()`、`branches()`；[TreeCommand.ts](../src/application/commands/TreeCommand.ts) `TreeCommand.execute()`；[Editor.ts](../src/application/Editor.ts) `Editor.emit()`、`getTreeState()` | 正式插件 [BoxTypeLabel](../src/plugins/box/index.ts)（`(box)`）与 [ModifiedStar](../src/plugins/modified-star/index.ts)（`*`）；测试实现 `TypeLabelDecorator`、`DirtyStarDecorator`、`card-tag` | 零装饰器时 `tree` / `tree <id>` 与 Phase 1 输出逐字节一致；`show` 不受装饰器影响 | 缺少 `name`/`decorate` 或 `onEditorEvent` 非函数报 `invalid tree decorator`；重名报 `duplicate registration: decorators/<name>`；`decorate()` 抛错在 `TreeFormatter.applyDecorators()` 包装为 `error: tree decorator "<name>" failed: <reason>`，文档与历史不变 | [tree-and-container.test.ts](../tests/tree-and-container.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts)、[box-plugin.test.ts](../tests/box-plugin.test.ts)、[modified-star.test.ts](../tests/modified-star.test.ts)、[member-c-transcript.test.ts](../tests/member-c-transcript.test.ts) |
+| `AttributeHandler` | [AttributeHandler.ts](../src/application/AttributeHandler.ts)<br/>为特定 `(shapeId, attr)` 定义领域语义与多节点属性修改，参与 `set` 单次原子事务 | `PluginContext.registerAttributeHandler()` → `PluginRegistry.listAttributeHandlers()` | [SetCommand.ts](../src/application/commands/SetCommand.ts) `SetCommand.apply()`；[AttributeDispatcher.ts](../src/application/AttributeDispatcher.ts) `AttributeDispatcher.dispatch()`；[ScopedAttributeTransaction.ts](../src/application/ScopedAttributeTransaction.ts)；[Editor.ts](../src/application/Editor.ts) `Editor.executeEdit()` | 正式插件 [BoxAttributeHandler](../src/plugins/box/index.ts)（`box-attributes`：`fill` / `label`）；测试实现 `card-attributes`、`palette-sync` 等 | 零处理器命中时回退 Phase 1 `Shape.setAttribute()`（保留白名单及 `error: unknown attribute: <attr>`） | 缺少 `name`/`handles`/`apply` 报 `invalid attribute handler`；重名报 `duplicate registration: attributes/<name>`；多命中拒绝并按字典序报 `error: conflicting attribute handlers: <id>.<attr> (<names>)`；返回 Promise 报 `attribute handler "<name>" must be synchronous`；过期访问事务报 `attribute transaction is no longer active`；任何异常回滚副本且不转入默认 setter | [attribute-handler.test.ts](../tests/attribute-handler.test.ts)、[extension-integration.test.ts](../tests/extension-integration.test.ts)、[box-plugin.test.ts](../tests/box-plugin.test.ts) |
 
 ## Phase 2 模块划分、依赖方向与团队交接路径
 
 ```plantuml
 @startuml
 skinparam componentStyle rectangle
-package "assembly (组合根与默认内置装配)\nAppRuntime / BuiltinPlugin / shapes/*" as ASM
+package "assembly (组合根、双装配加载器与内置装配)\nmain.ts / startCli / AppRuntime / BuiltinPlugin\nloader/* (PluginLoader) / shapes/*" as ASM
 package "presentation\nCli / Tokenizer / CommandParser / CommandRunner" as P
 package "application\nEditor / History / TreeFormatter\nPluginRegistry / AttributeDispatcher / commands/*" as A
 package "domain\nShape / Group / SvgDocument\nShapeFactory / ShapeProvider" as D
 package "infrastructure\nSvgCodec / LocalSvgRepository" as I
 package "extension\nsrc/extension/index.ts (插件公开出口)" as EXT
-package "plugins (外部 / 测试插件)" as PLG
+package "plugins (独立插件包)\nbox / modified-star / stats / dir" as PLG
 
 ASM --> P : 组装 Cli / CommandRunner / CommandParser
 ASM --> A : 创建 PluginRegistry / Editor / Dispatcher
 ASM --> I : 注入 LocalSvgRepository / SvgCodec
 ASM --> D : 注册 6 种内置 ShapeProvider
+ASM ..> PLG : 代码 / 配置双装配加载
 P --> A : 通过 CommandRegistry 解析并执行 Command
 A --> D : 调用领域模型与 ShapeFactory / ShapeProvider
 I --> A : 实现 SvgRepository
@@ -264,13 +265,13 @@ PLG --> EXT : 仅依赖公开抽象与扩展点
 @enduml
 ```
 
-供成员 B 统计脚本与零内核差异核验的路径分类（均以实际存在目录为准）：
+代码度量脚本与零内核差异核验的路径分类（均以实际存在目录为准）：
 
 | 类别 | 对应路径 | 说明 |
 | --- | --- | --- |
 | **内核（核心领域、应用与通用基础设施）** | `src/domain/`、`src/application/`（含 `src/application/commands/`）、`src/infrastructure/`、`src/presentation/Cli.ts`、`src/presentation/CommandParser.ts`、`src/presentation/CommandRunner.ts`、`src/presentation/Tokenizer.ts`、`src/extension/` | `ShapeFactory.ts` 不再导入任何具体图形；`CommandParser.ts` 不再导入任何具体命令；新增插件时上述路径差异必须为空 |
-| **装配处与内置提供者** | `src/assembly/`、`src/presentation/main.ts` | 组合根 `AppRuntime.ts`、默认内置插件 `BuiltinPlugin.ts` 及 6 个内置 `ShapeProvider`（`src/assembly/shapes/`） |
-| **外部插件（待 B/C/D 接入）** | 外部独立目录（如 `plugins/` 或独立包） | 只导入 `src/extension/index.ts`（或编译后对应声明），在各运行时实例中通过 `PluginContext` 激活 |
+| **装配处与内置提供者** | `src/assembly/`（含 `loader/` 与 `shapes/`）、`src/presentation/main.ts` | 组合根 `AppRuntime.ts`、`startCli.ts`、双装配加载器 `loader/*`、默认内置插件 `BuiltinPlugin.ts` 及 6 个内置 `ShapeProvider` |
+| **外部插件** | `src/plugins/box/`、`src/plugins/modified-star/`、`src/plugins/stats/`、`src/plugins/dir/` | 各为独立插件包与 `package.json` 清单，仅导入 `src/extension/index.ts`，在各运行时实例中通过 `PluginContext` 激活 |
 
 ### 跨成员接缝说明
 
@@ -288,13 +289,13 @@ PLG --> EXT : 仅依赖公开抽象与扩展点
 | 第 7 节交付项 | 当前状态 | 负责方与说明 |
 | --- | --- | --- |
 | 四类扩展点接口、默认装配迁移、Phase 1 字节回归与接口文档 | **已完成（已合入 `main`）** | 成员 A（见扩展点清单、[phase2-extension-api.md](phase2-extension-api.md)） |
-| `docs/metrics/` 生成脚本与「框架可扩展」初始度量 | **已完成（待 `p2` 后刷新）** | [GenerateMetrics.ts](../scripts/GenerateMetrics.ts) 与 [docs/metrics/README.md](../docs/metrics/README.md)；打 `p2` 后运行 `npm run metrics` 即可对比 `final..p2` |
+| `docs/metrics/` 生成脚本与全量度量 | **已刷新至 `main`（`692baa0`）** | [GenerateMetrics.ts](../scripts/GenerateMetrics.ts) 与 [docs/metrics/README.md](../docs/metrics/README.md)；打 `p2` 后可再执行 `npm run metrics` 复核 `final..p2` |
 | ADR（≥ 3 条） | **ADR 0001、0003、0004 已编写** | 见 ADR 索引 |
-| 双装配入口、配置与失败回滚 | **已用独立测试插件验证** | 成员 B，见[加载器测试](../tests/plugin-loader.test.ts)与[双装配 CLI 测试](../tests/plugin-assembly-cli.test.ts) |
-| `box`、`modified-star`、Phase 1 §6.1 回放 | **成员 C 已完成实现与双装配验收** | 见下方成员 C 交付记录 |
-| `stats`、`dir` | 已接入代码与配置两种装配 | [成员 D 命令插件](#成员-d-命令插件) |
-| VSCode 扩展 A.1–A.3 | 已收录扩展源码、示例、测试、两项截图与复用分析 | [扩展源码](../vscode-extension/) · [运行与验收](#vscode-扩展) |
-| tag `p2` 与最终度量 | 待全组收尾 | 成员 B 统筹 |
+| 双装配入口、配置与失败回滚 | **已完成（已合入 `main`）** | 成员 B，见[加载器测试](../tests/plugin-loader.test.ts)与[双装配 CLI 测试](../tests/plugin-assembly-cli.test.ts) |
+| `box`、`modified-star`、Phase 1 §6.1 回放 | **已完成（已合入 `main`）** | 成员 C，见下方成员 C 交付记录 |
+| `stats`、`dir` | **已完成（已合入 `main`）** | 成员 D，已接入代码与配置两种装配，见[成员 D 命令插件](#成员-d-命令插件) |
+| VSCode 扩展 A.1–A.3 | **已完成（已合入 `main`）** | 已收录扩展源码、示例、测试、两项截图与复用分析，见[扩展源码](../vscode-extension/) · [运行与验收](#vscode-扩展) |
+| tag `p2` 与收尾确认 | **CLI、VSCode 扩展与度量已就绪** | 待确认第三部分（`dsh` 插件）归属后统一打 `p2` 标签 |
 
 ### 双装配使用方法
 
@@ -366,6 +367,29 @@ AI 协作核验中，最初拟将插件包的 `main` 指向编译后的 `index.j
 
 联调时发现成员 C 的双标签回放直接读取全组配置，新增命令后两边实际加载的插件集合会不同。该回放改为按场景显式列出 `box` 或 `box` 与 `modified-star`，四插件组合则由上述命令会话验证。[box 与树标签回放测试](../tests/member-c-transcript.test.ts)
 
+## Phase 1 → Phase 2 架构与度量对比（迭代总结）
+
+对照上文 Phase 1 依赖图与 Phase 2 依赖图，重构将原先集中在 `CommandParser` 与 `ShapeFactory` 的两处硬编码分派彻底抽象为四类受约束扩展点，并引入装配层实现默认内置能力与外部插件的统一注册：
+
+| 对比维度 | Phase 1（`final` · `e422167`） | Phase 2（当前 `main` · `692baa0`） |
+| --- | --- | --- |
+| 图形与命令分派 | `ShapeFactory` 枚举 6 种图形，`CommandParser` 枚举 19 条命令 | 内核仅依赖 `ShapeProvider` / `CommandProvider` 接口，内置项经 `BuiltinPlugin` 注册 |
+| 新增复合图形与属性语义 | 需修改内核图形工厂与 `set` 白名单 | `box` 插件注册 `ShapeProvider` + `AttributeHandler` + `TreeDecorator`，内核改动为 0 |
+| 树行尾标注 | `TreeFormatter` 固定格式，无法无侵入追加状态标签 | `TreeDecorator` + `EditorEvent` 支撑 `(box)` 与 `modified-star` 并存且互不感知 |
+| 新增查询/环境命令 | 需修改命令解析器与帮助列表 | `stats` 与 `dir`（配 `DirectoryAccess` 适配器）独立注册命令与 `help` 文案 |
+| 插件装配方式 | 仅固定静态入口 | 同时支持代码装配（`--with-plugins`）与配置装配（`--config plugins.config.json`），共享清单核对与暂存回滚 |
+| VSCode 扩展 | 无 | 独立子项目 `vscode-extension/`，提供 `.svg` 文件 `[]` 标记与原生 Outline 导航，度量上与 CLI 隔离 |
+
+脚本自动生成的 `final..692baa0` 度量汇总如下（明细见 [docs/metrics/README.md](../docs/metrics/README.md) 与 [docs/metrics/file-inventory.md](../docs/metrics/file-inventory.md)）：
+
+| 类别 | 基线文件 → 目标文件 | 基线行数 → 目标行数 | 基线 CC → 目标 CC |
+| --- | ---: | ---: | ---: |
+| 内核 (Kernel) | 41 → 53 (+12) | 1438 → 2313 (+875) | 411 → 590 (+179) |
+| 装配处 (Assembly) | 1 → 14 (+13) | 7 → 864 (+857) | 1 → 208 (+207) |
+| 插件 (Plugins) | 0 → 6 (+6) | 0 → 366 (+366) | 0 → 89 (+89) |
+| **CLI 合计** | **42 → 73 (+31)** | **1445 → 3543 (+2098)** | **412 → 887 (+475)** |
+| VSCode 扩展（独立统计） | 0 → 12 | 0 → 1316 | 0 → 186 |
+
 ## Phase 2 过程记录与一致性自查
 
 ### 过程记录（AI 协作核验与修正）
@@ -380,6 +404,6 @@ AI 协作核验中，最初拟将插件包的 `main` 指向编译后的 `index.j
 
 ### 一致性自查与质量保证
 
-- **Phase 1 字节回归**：`tests/phase1-baseline.test.ts` 从独立检出的 `e422167`（`final`）录制 `--help`、REPL、`phase1-session`、`all-commands`、`error-script` 原始 `stdout`/`stderr`/退出码/生成 SVG 及 `DemoBuilder` 产物，迁移后全部零字节差异通过（关闭了任何候选输出自动覆盖基线的路径）。
-- **静态依赖与分派检查**：63 个 CLI 源文件（`53` 个内核 + `10` 个装配处）依赖方向 0 违规；`ShapeFactory.ts` 零具体图形导入；`CommandParser.ts` 零具体命令导入；`src/domain/` 仅依赖领域内部；`src/application/` 核心仅依赖 `domain` 与应用核心；`src/infrastructure/` 仅依赖 `domain` 与 `SvgRepository`。
-- **完整验证与度量产出**：`npm run check`（严格 TypeScript 检查 + 63/63 项自动化测试 + 生产构建）全部通过，`scripts/*.ts` 与 `tests/*.test.ts` 严格类型检查通过，`dist/presentation/main.js` 编译产物验证通过；`npm run metrics` 从 Git 历史（`final..6adb54e`）生成初始 `docs/metrics/` 报告与文件职责清单。
+- **Phase 1 字节回归**：`tests/phase1-baseline.test.ts` 从独立检出的 `e422167`（`final`）录制 `--help`、REPL、`phase1-session`、`all-commands`、`error-script` 原始 `stdout`/`stderr`/退出码/生成 SVG 及 `DemoBuilder` 产物，迁移及合入全部插件后在默认内置装配下零字节差异通过（关闭了任何候选输出自动覆盖基线的路径）。
+- **静态依赖与分派检查**：73 个 CLI 源文件（`53` 个内核 + `14` 个装配处 + `6` 个插件）、251 条内部相对导入依赖方向 0 违规（0 跨插件依赖）；`ShapeFactory.ts` 零具体图形导入；`CommandParser.ts` 零具体命令导入；`src/assembly/loader/` 零硬编码插件导入或分支；`src/plugins/*` 仅导入公开出口 `src/extension/index.ts`。
+- **完整验证与度量产出**：根目录 `npm run check`（严格 TypeScript 检查 + **107/107** 项自动化测试 + 生产构建）全通过；`vscode-extension/` 下 `npm ci && npm run compile && npm test`（**26/26** 项单元测试）全通过；`npm run metrics` 已从 Git 历史（`final..692baa0`）刷新 `docs/metrics/` 报告与文件职责清单。

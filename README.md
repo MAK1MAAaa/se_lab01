@@ -1,8 +1,8 @@
-# SVG 编辑器 CLI · Lab1（Phase 1 & Phase 2 内核）
+# SVG 编辑器 CLI · Lab1（Phase 1 & Phase 2）
 
 Git 仓库：[https://github.com/MAK1MAAaa/se_lab01](https://github.com/MAK1MAAaa/se_lab01)
 
-Phase 1 基线标签：[final](https://github.com/MAK1MAAaa/se_lab01/tree/final)（当前 `main` 已合入 Phase 2 成员 A 的 CLI 插件式内核与初始代码度量；待全组插件完成后统一打 `p2` 标签）
+Phase 1 基线标签：[final](https://github.com/MAK1MAAaa/se_lab01/tree/final)（当前 `main` 已合入 Phase 2 的 CLI 插件式内核、双装配加载器、`box` / `modified-star` / `stats` / `dir` 四个正式插件、VSCode 扩展与最新代码度量）
 
 项目文档包含架构方案、扩展点清单、过程记录和验收证据。[doc/README.md](doc/README.md)
 
@@ -112,7 +112,7 @@ npm run cli -- --script examples/flowchart-polished.commands
 - CLI 代码度量报告（由 `npm run metrics` 从 Git 历史自动生成）：[docs/metrics/README.md](docs/metrics/README.md) · [文件清单与职责](docs/metrics/file-inventory.md)
 - 需求与实施计划归档：[docx/phase_cli_1.md](docx/phase_cli_1.md) · [docx/phase_cli_2-研-1.md](docx/phase_cli_2-研-1.md) · [docx/phase2-cli-kernel.md](docx/phase2-cli-kernel.md)
 
-成员 A 的基线包含 63 项自动化测试，覆盖 Phase 1 行为与字节基线、Phase 2 内核契约和代码度量。
+当前 `main` 全量 CLI 自动化测试共 107 项（含成员 A 的 63 项内核与 Phase 1 字节基线测试、双装配加载与 4 个插件回归），`vscode-extension/` 另含 26 项扩展单元测试。
 
 ## Phase 2 双装配加载器（成员 B）
 
